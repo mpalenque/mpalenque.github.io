@@ -406,6 +406,7 @@
         width: min(100%, 42rem);
         aspect-ratio: 4 / 5;
         margin-top: var(--s3);
+        background-position: 50% 45%;
       }
       .entry-media--ciclo video { object-position: 50% 45%; }
       .ciclo-negro__link { margin-top: var(--s2); }
@@ -415,13 +416,14 @@
         margin: 0;
         aspect-ratio: 16 / 9;
         overflow: hidden;
+        background-color: var(--bg);
         background-position: center;
         background-repeat: no-repeat;
         background-size: cover;
       }
       .entry-media--interactive { cursor: pointer; }
       .entry-media--adidas {
-        background: #000;
+        background-color: #000;
       }
       .entry-media--interactive:focus-visible {
         outline: 1px solid rgba(242, 244, 248, 0.78);
@@ -845,7 +847,7 @@
             they've decided to stop and look.
           </p>
           <figure class="plate__media entry-media entry-media--adidas" data-reveal>
-            <video data-viewport-video autoplay muted loop playsinline preload="metadata" src="./ADIDAS.mp4" poster="./assets/portfolio/adidas-nmd-still.jpg" aria-label="Adidas NMD interactive wall in motion"></video>
+            <video data-viewport-video autoplay muted loop playsinline preload="metadata" src="./ADIDAS.mp4" poster="./assets/portfolio/adidas-nmd-still.jpg?v=2" aria-label="Adidas NMD interactive wall in motion"></video>
           </figure>
           <p class="caption">Adidas NMD, 2022 — interactive wall</p>
         </div>
@@ -923,7 +925,7 @@
               performances share the same immersive environment.
             </p>
             <figure class="plate__media entry-media entry-media--ciclo" data-reveal>
-              <video data-viewport-video autoplay muted loop playsinline preload="metadata" src="./Av1.mp4" aria-label="Black Cycle festival"></video>
+              <video data-viewport-video autoplay muted loop playsinline preload="metadata" src="./Av1.mp4" poster="./assets/videos/posters/ciclo-negro.jpg" aria-label="Black Cycle festival"></video>
             </figure>
             <p class="caption ciclo-negro__link"><a href="https://ciclonegro.dataraiz.io/" target="_blank" rel="noopener">ciclonegro.dataraiz.io ↗</a></p>
           </div>
@@ -1073,7 +1075,11 @@
 
         function syncVideoPoster(video) {
           const surface = getVideoSurface(video);
-          if (!surface || !video || !video.poster) return;
+          if (!surface || !video) return;
+          if (!video.poster) {
+            surface.style.removeProperty("background-image");
+            return;
+          }
           surface.style.backgroundImage = `url("${escapeCssUrl(video.poster)}")`;
         }
 
@@ -1085,28 +1091,49 @@
         function requestVideoPlayback(video) {
           if (!video) return;
           video.dataset.playRequested = "true";
-          if (video.readyState < 2) {
-            setVideoFrameReady(video, false);
-            video.load();
-            return;
+          if (video.preload === "none" || video.preload === "metadata") {
+            video.preload = "auto";
           }
-          setVideoFrameReady(video, true);
+          if (video.readyState >= 2) {
+            setVideoFrameReady(video, true);
+          }
+          if (!video.paused && !video.ended) return;
           const playPromise = video.play();
-          if (playPromise) playPromise.catch(function () {});
+          if (playPromise) {
+            playPromise
+              .then(function () {
+                if (video.readyState >= 2) setVideoFrameReady(video, true);
+              })
+              .catch(function () {
+                if (video.error) {
+                  video.load();
+                }
+              });
+          }
         }
 
         function setupVideoSurface(video) {
           if (!video || video.dataset.surfaceReady === "true") return;
           video.dataset.surfaceReady = "true";
+          if (video.getAttribute("src")) {
+            video.dataset.loaded = "true";
+          }
           syncVideoPoster(video);
           setVideoFrameReady(video, video.readyState >= 2);
-          video.addEventListener("loadeddata", function () {
+          function handleFrameReady() {
             syncVideoPoster(video);
-            setVideoFrameReady(video, true);
-            if (video.dataset.playRequested === "true" && !document.hidden) {
+            if (video.readyState >= 2) {
+              setVideoFrameReady(video, true);
+            }
+            if (video.dataset.playRequested === "true" && video.paused && !document.hidden) {
               const playPromise = video.play();
               if (playPromise) playPromise.catch(function () {});
             }
+          }
+          video.addEventListener("loadeddata", handleFrameReady);
+          video.addEventListener("canplay", handleFrameReady);
+          video.addEventListener("playing", function () {
+            setVideoFrameReady(video, true);
           });
           video.addEventListener("emptied", function () {
             setVideoFrameReady(video, false);
@@ -1120,6 +1147,10 @@
         function ensureVideoSource(video, source) {
           if (!video || !source || video.dataset.loaded === "true") return;
           setupVideoSurface(video);
+          if (video.getAttribute("src") === source) {
+            video.dataset.loaded = "true";
+            return;
+          }
           video.src = source;
           video.dataset.loaded = "true";
           video.load();
@@ -1136,6 +1167,9 @@
         function pausePreview(card) {
           const video = card.querySelector("[data-hover-video]");
           if (!video) return;
+          if (video.hasAttribute("data-viewport-video") && !isMobilePreviewMode() && isViewportVideoVisible(video)) {
+            return;
+          }
           video.dataset.playRequested = "false";
           video.pause();
         }
@@ -1274,6 +1308,10 @@
           if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
             lastFocusedElement.focus({ preventScroll: true });
           }
+          viewportVideos.forEach((video) => {
+            if (video.hasAttribute("data-hover-video") && isMobilePreviewMode()) return;
+            if (isViewportVideoVisible(video)) playViewportVideo(video);
+          });
           requestMobilePreviewUpdate();
         }
 
@@ -1305,7 +1343,15 @@
         });
 
         hoverVideos.forEach(setupVideoSurface);
-        viewportVideos.forEach(setupVideoSurface);
+        viewportVideos.forEach((video) => {
+          setupVideoSurface(video);
+          if (video.closest(".entry-media--interactive, .archive-video-card")) return;
+          const surface = getVideoSurface(video);
+          if (!surface) return;
+          surface.addEventListener("click", () => {
+            if (video.paused) playViewportVideo(video);
+          });
+        });
         if (lightboxVideo) setupVideoSurface(lightboxVideo);
 
         if ("IntersectionObserver" in window) {
@@ -1320,13 +1366,14 @@
         if ("IntersectionObserver" in window) {
           const viewportObserver = new IntersectionObserver((entries) => {
             entries.forEach((entry) => {
-              if (entry.isIntersecting && entry.intersectionRatio >= 0.32) {
+              if (entry.target.hasAttribute("data-hover-video") && isMobilePreviewMode()) return;
+              if (entry.isIntersecting && entry.intersectionRatio >= 0.15) {
                 playViewportVideo(entry.target);
-              } else {
+              } else if (!entry.isIntersecting || entry.intersectionRatio < 0.05) {
                 pauseViewportVideo(entry.target);
               }
             });
-          }, { threshold: [0, 0.32, 0.6] });
+          }, { rootMargin: "160px 0px", threshold: [0, 0.05, 0.15, 0.32] });
           viewportVideos.forEach((video) => viewportObserver.observe(video));
         }
 

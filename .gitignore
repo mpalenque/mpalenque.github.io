@@ -49,6 +49,8 @@ assets/videos/comp/*
 assets/videos/posters/*
 !assets/videos/posters/AI.jpg
 !assets/videos/posters/BOSQUE.jpg
+!assets/videos/posters/ciclo-negro.jpg
+!assets/videos/posters/colapso-live.jpg
 !assets/videos/posters/coloso.jpg
 !assets/videos/posters/coloso2.jpg
 !assets/videos/posters/effect.jpg
